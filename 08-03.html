@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作08-03｜讀取 JSON 畫長條圖</title>
+  <style>
+    :root {
+      --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666;
+      --grid: #e3e6ea; --bar: #257de0; --bar-hover: #1757ac;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #191919; --page: #111111; --ink: #efefef; --ink-2: #9c9c9c;
+        --grid: #333333; --bar: #338ced; --bar-hover: #84b9f3;
+      }
+    }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main {
+      max-width: 640px; margin: 0 auto; padding: 24px; border-radius: 12px;
+      background: var(--surface);
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 20px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    .grid line { stroke: var(--grid); stroke-width: 1; }
+    .axis-text { fill: var(--ink-2); font-size: 13px; }
+    .grade { fill: var(--ink); font-size: 15px; }
+    .value { fill: var(--ink); font-size: 15px; font-weight: 700; }
+    @media (max-width: 480px) {   /* 手機上 SVG 會縮小，字放大才看得清楚 */
+      .axis-text { font-size: 22px; }
+      .grade, .value { font-size: 26px; }
+    }
+    .bar { fill: var(--bar); cursor: pointer; }
+    .bar:hover, .bar:focus { fill: var(--bar-hover); outline: none; }
+    table { width: 100%; margin-top: 20px; border-collapse: collapse; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+    td:last-child, th:last-child { text-align: right; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>各年級人數統計</h1>
+    <p class="note" id="summary">正在讀取 08-03.json…</p>
+    <svg id="chart" viewBox="0 0 560 320" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">各年級人數長條圖</title>
+    </svg>
+    <table>
+      <caption class="note">數據表（資料來源：08-03.json）</caption>
+      <thead><tr><th>年級</th><th>人數</th></tr></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    // 1. 讀取外部的 08-03.json（要改人數只改 JSON 檔，不用動這個網頁）
+    fetch("08-03.json")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 08-03.json");
+        return response.json();                   // 瀏覽器直接把 JSON 轉成資料，不用自己拆字串
+      })
+      .then(rows => drawChart(rows.map(row => ({ grade: row["年級"], count: row["人數"] }))))
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = error instanceof SyntaxError
+          ? `08-03.json 有語法錯誤，圖表畫不出來（${error.message}）。請檢查雙引號和最後一筆後面的逗號。`
+          : `讀不到 08-03.json（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+            "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. JSON 的「人數」本來就是數字，不需要像 CSV 一樣用 Number() 轉型
+
+    // 3. 用讀到的資料畫長條圖、數據表和摘要
+    function drawChart(data) {
+      const svg = document.getElementById("chart");
+      const NS = "http://www.w3.org/2000/svg";
+      const plotLeft = 48, plotRight = 540, plotTop = 24, plotBottom = 270;
+      const step = 10;                                         // 刻度間隔
+      const maxY = Math.ceil(Math.max(...data.map(d => d.count)) / step) * step;
+      const y = value => plotBottom - (value / maxY) * (plotBottom - plotTop);
+
+      function add(tag, attrs, text, parent = svg) {
+        const el = document.createElementNS(NS, tag);
+        for (const key in attrs) el.setAttribute(key, attrs[key]);
+        if (text !== undefined) el.textContent = text;
+        parent.appendChild(el);
+        return el;
+      }
+
+      // 格線與刻度
+      const grid = add("g", { class: "grid" });
+      for (let v = 0; v <= maxY; v += step) {
+        add("line", { x1: plotLeft, x2: plotRight, y1: y(v), y2: y(v) }, undefined, grid);
+        add("text", { x: plotLeft - 10, y: y(v) + 4, "text-anchor": "end", class: "axis-text" }, v);
+      }
+
+      // 長條（寬 24px、頂端圓角 4px、從底線長出）
+      const band = (plotRight - plotLeft) / data.length, barW = 24, r = 4;
+      data.forEach((d, i) => {
+        const cx = plotLeft + band * i + band / 2, x = cx - barW / 2, yTop = y(d.count);
+        const path = `M${x},${plotBottom} V${yTop + r} Q${x},${yTop} ${x + r},${yTop}
+          H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${plotBottom} Z`;
+        const bar = add("path", { d: path, class: "bar", tabindex: 0,
+          "aria-label": `${d.grade} ${d.count} 人` });
+        add("title", {}, `${d.grade}：${d.count} 人`, bar);
+        add("text", { x: cx, y: yTop - 8, "text-anchor": "middle", class: "value" }, d.count);
+        add("text", { x: cx, y: plotBottom + 26, "text-anchor": "middle", class: "grade" }, d.grade);
+      });
+
+      document.getElementById("table-body").innerHTML =
+        data.map(d => `<tr><td>${d.grade}</td><td>${d.count}</td></tr>`).join("");
+      const total = data.reduce((sum, d) => sum + d.count, 0);
+      const most = data.reduce((a, b) => (b.count > a.count ? b : a));
+      document.getElementById("summary").textContent =
+        `四個年級共 ${total} 人，人數最多的是${most.grade}（${most.count} 人）。資料來自 08-03.json。`;
+    }
+  </script>
+</body>
+</html>
