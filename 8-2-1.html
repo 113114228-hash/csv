@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-1｜圓餅圖：英語母語人口分布</title>
+  <style>
+    :root {
+      --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea;
+    }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 680px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    .chart { display: flex; flex-wrap: wrap; align-items: center; gap: 24px; }
+    svg { width: 300px; max-width: 100%; height: auto; flex: none; }
+    .slice { stroke: var(--surface); stroke-width: 2; cursor: pointer; }
+    .slice:hover, .slice:focus { opacity: .8; outline: none; }
+    .pct { fill: #ffffff; font-size: 15px; font-weight: 700; pointer-events: none; }
+    ul.legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 220px; }
+    .legend li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+    .swatch { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+    .legend .num { margin-left: auto; color: var(--ink-2); }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+    td:nth-child(n+3), th:nth-child(n+3) { text-align: right; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>英語母語人口分布（1997）</h1>
+    <p class="note" id="summary">正在讀取 8-2-1.csv…</p>
+    <div class="chart">
+      <svg id="pie" viewBox="-110 -110 220 220" role="img" aria-labelledby="pie-title">
+        <title id="pie-title">英語母語人口各國占比圓餅圖</title>
+      </svg>
+      <ul class="legend" id="legend"></ul>
+    </div>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-1.csv，British Council《The Future of English?》1997）</caption>
+      <thead><tr><th>國家</th><th>英文名稱</th><th>母語人數（千人）</th><th>占比</th></tr></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    // 扇形顏色依資料順序固定指定，不隨大小重新排
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-1.csv
+    fetch("8-2-1.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-1.csv");
+        return response.text();
+      })
+      .then(text => drawPie(parseCsv(text)))
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-1.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV 文字 → 資料：第一列是標題，人數要從文字轉成數字
+    function parseCsv(text) {
+      return text.replace(/^\uFEFF/, "").trim().split(/\r?\n/).slice(1)
+        .filter(line => line.trim() !== "")
+        .map(line => {
+          const [country, english, count] = line.split(",");
+          return { country: country.trim(), english: english.trim(), count: Number(count) };
+        });
+    }
+
+    // 3. 畫圓餅圖：每一塊的角度 = 該國人數 ÷ 總人數 × 360°
+    function drawPie(data) {
+      const svg = document.getElementById("pie");
+      const NS = "http://www.w3.org/2000/svg";
+      const total = data.reduce((sum, d) => sum + d.count, 0);
+      const R = 100;
+      const point = (angle, radius) =>        // 從 12 點鐘方向開始、順時針
+        [radius * Math.sin(angle), -radius * Math.cos(angle)];
+      let start = 0;
+
+      data.forEach((d, i) => {
+        d.share = d.count / total;
+        const end = start + d.share * Math.PI * 2;
+        const [x1, y1] = point(start, R), [x2, y2] = point(end, R);
+        const large = end - start > Math.PI ? 1 : 0;
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("d", `M0,0 L${x1},${y1} A${R},${R} 0 ${large} 1 ${x2},${y2} Z`);
+        path.setAttribute("fill", colors[i]);
+        path.setAttribute("class", "slice");
+        path.setAttribute("tabindex", 0);
+        const pct = (d.share * 100).toFixed(1) + "%";
+        path.setAttribute("aria-label", `${d.country} ${d.count.toLocaleString()} 千人，${pct}`);
+        const tip = document.createElementNS(NS, "title");
+        tip.textContent = `${d.country}：${d.count.toLocaleString()} 千人（${pct}）`;
+        path.appendChild(tip);
+        svg.appendChild(path);
+
+        if (d.share >= 0.08) {                // 夠大的扇形才把百分比寫在裡面
+          const [tx, ty] = point((start + end) / 2, R * 0.62);
+          const label = document.createElementNS(NS, "text");
+          label.setAttribute("x", tx); label.setAttribute("y", ty + 5);
+          label.setAttribute("text-anchor", "middle"); label.setAttribute("class", "pct");
+          label.textContent = pct;
+          svg.appendChild(label);
+        }
+        start = end;
+      });
+
+      // 4. 圖例與數據表（同一份資料）
+      document.getElementById("legend").innerHTML = data.map((d, i) =>
+        `<li><span class="swatch" style="background:${colors[i]}"></span>${d.country}（${d.english}）` +
+        `<span class="num">${(d.share * 100).toFixed(1)}%</span></li>`).join("");
+      document.getElementById("table-body").innerHTML = data.map(d =>
+        `<tr><td>${d.country}</td><td>${d.english}</td><td>${d.count.toLocaleString()}</td>` +
+        `<td>${(d.share * 100).toFixed(1)}%</td></tr>`).join("");
+      const most = data.reduce((a, b) => (b.count > a.count ? b : a));
+      document.getElementById("summary").textContent =
+        `英語母語人口共約 ${(total / 1000).toFixed(0)} 百萬人，其中${most.country}占 ${(most.share * 100).toFixed(1)}%，超過三分之二。`;
+    }
+  </script>
+</body>
+</html>
