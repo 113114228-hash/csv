@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-4｜區域圖：兩家店的來客時段</title>
+  <style>
+    :root { --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { font-size: 13px; fill: var(--ink-2); }
+    svg .label { fill: var(--ink); font-size: 14px; }
+    svg .grid { stroke: var(--grid); stroke-width: 1; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .95rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: .95rem; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>早餐店與午餐店各時段來客數（練習用範例數據）</h1>
+    <p class="note" id="summary">正在讀取 8-2-4.csv…</p>
+    <svg id="chart" viewBox="0 0 640 330" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">早餐店與午餐店各時段來客數（練習用範例數據）</title>
+    </svg>
+    <ul class="legend" id="legend"></ul>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-4.csv）</caption>
+      <thead id="table-head"></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-4.csv
+    fetch("8-2-4.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-4.csv");
+        return response.text();
+      })
+      .then(text => {
+        const { headers, rows } = parseCsv(text);
+        showTable(headers, rows);
+        draw(headers, rows);
+      })
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-4.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV → 資料：第一列是欄位名稱，數字欄位轉成數字
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map(h => h.trim());
+      const rows = lines.slice(1).filter(l => l.trim() !== "").map(line => {
+        const cells = line.split(",").map(c => c.trim());
+        const row = {};
+        headers.forEach((h, i) => { row[h] = cells[i] !== "" && !isNaN(cells[i]) ? Number(cells[i]) : cells[i]; });
+        return row;
+      });
+      return { headers, rows };
+    }
+
+    // 小工具：建立 SVG 元素
+    function el(tag, attrs, text, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const key in attrs) node.setAttribute(key, attrs[key]);
+      if (text !== undefined) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showTable(headers, rows) {
+      document.getElementById("table-head").innerHTML =
+        "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      document.getElementById("table-body").innerHTML = rows.map(r =>
+        "<tr>" + headers.map(h => `<td>${r[h]}</td>`).join("") + "</tr>").join("");
+    }
+
+    // 3. 畫圖
+    // 區域圖：兩個半透明的區域疊在一起，看兩家店的尖峰時段
+    function draw(headers, rows) {
+      const [xKey, ...series] = headers;
+      const L = 56, R = 620, T = 20, B = 300, yMax = 70;
+      const x = i => L + i / (rows.length - 1) * (R - L);
+      const y = v => B - v / yMax * (B - T);
+      for (let v = 0; v <= yMax; v += 10) {
+        el("line", { x1: L, x2: R, y1: y(v), y2: y(v), class: "grid" });
+        el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v);
+      }
+      rows.forEach((r, i) => { if (i % 2 === 0) el("text", { x: x(i), y: B + 20, "text-anchor": "middle" }, r[xKey]); });
+      el("text", { x: L, y: T - 6 }, "來客數（人）");
+      series.forEach((key, s) => {
+        const line = rows.map((r, i) => `${x(i)},${y(r[key])}`).join(" L");
+        el("path", { d: `M${x(0)},${B} L${line} L${x(rows.length - 1)},${B} Z`, fill: colors[s], "fill-opacity": .35 });
+        el("path", { d: `M${line}`, fill: "none", stroke: colors[s], "stroke-width": 2 });
+        const peak = rows.reduce((a, r) => (r[key] > a[key] ? r : a));
+        el("text", { x: x(rows.indexOf(peak)), y: y(peak[key]) - 10, "text-anchor": "middle", class: "label" }, `${key}高峰 ${peak[xKey]}`);
+      });
+      document.getElementById("legend").innerHTML =
+        series.map((k, s) => `<li><span style="background:${colors[s]}"></span>${k}</li>`).join("");
+      document.getElementById("summary").textContent =
+        "早餐店的客人集中在早上 8 到 10 點，午餐店集中在 11 點到下午 1 點，兩個區域重疊的部分就是兩家店同時忙碌的時段。";
+    }
+  </script>
+</body>
+</html>

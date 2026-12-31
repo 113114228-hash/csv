@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-9｜熱力圖：桌遊機制搭配</title>
+  <style>
+    :root { --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { font-size: 13px; fill: var(--ink-2); }
+    svg .label { fill: var(--ink); font-size: 14px; }
+    svg .grid { stroke: var(--grid); stroke-width: 1; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .95rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: .95rem; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>桌遊機制兩兩同時出現的遊戲數（練習用範例數據）</h1>
+    <p class="note" id="summary">正在讀取 8-2-9.csv…</p>
+    <svg id="chart" viewBox="0 0 640 500" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">桌遊機制兩兩同時出現的遊戲數（練習用範例數據）</title>
+    </svg>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-9.csv）</caption>
+      <thead id="table-head"></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-9.csv
+    fetch("8-2-9.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-9.csv");
+        return response.text();
+      })
+      .then(text => {
+        const { headers, rows } = parseCsv(text);
+        showTable(headers, rows);
+        draw(headers, rows);
+      })
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-9.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV → 資料：第一列是欄位名稱，數字欄位轉成數字
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map(h => h.trim());
+      const rows = lines.slice(1).filter(l => l.trim() !== "").map(line => {
+        const cells = line.split(",").map(c => c.trim());
+        const row = {};
+        headers.forEach((h, i) => { row[h] = cells[i] !== "" && !isNaN(cells[i]) ? Number(cells[i]) : cells[i]; });
+        return row;
+      });
+      return { headers, rows };
+    }
+
+    // 小工具：建立 SVG 元素
+    function el(tag, attrs, text, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const key in attrs) node.setAttribute(key, attrs[key]);
+      if (text !== undefined) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showTable(headers, rows) {
+      document.getElementById("table-head").innerHTML =
+        "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      document.getElementById("table-body").innerHTML = rows.map(r =>
+        "<tr>" + headers.map(h => `<td>${r[h]}</td>`).join("") + "</tr>").join("");
+    }
+
+    // 3. 畫圖
+    // 熱力圖：兩種遊戲機制同時出現在幾款遊戲裡，顏色越深數量越多
+    function draw(headers, rows) {
+      const [aKey, bKey, valueKey] = headers;
+      const names = [...new Set(rows.flatMap(r => [r[aKey], r[bKey]]))];
+      const value = (a, b) => (rows.find(r => (r[aKey] === a && r[bKey] === b) || (r[aKey] === b && r[bKey] === a)) || {})[valueKey];
+      const max = Math.max(...rows.map(r => r[valueKey]));
+      const L = 150, T = 70, cell = 84;
+      const shade = v => `rgba(37, 125, 224, ${0.12 + 0.88 * v / max})`;   // 單一藍色，由淺到深
+      names.forEach((n, i) => {
+        el("text", { x: L - 10, y: T + cell * i + cell / 2 + 5, "text-anchor": "end", class: "label" }, n);
+        el("text", { x: L + cell * i + cell / 2, y: T - 12, "text-anchor": "middle", class: "label" }, n);
+        names.forEach((m, j) => {
+          const x = L + cell * j, y = T + cell * i;
+          if (i === j) { el("rect", { x, y, width: cell - 2, height: cell - 2, fill: "#f4f6f9", rx: 4 }); return; }
+          const v = value(n, m);
+          const box = el("rect", { x, y, width: cell - 2, height: cell - 2, fill: shade(v), rx: 4 });
+          el("title", {}, `${n} ＋ ${m}：${v} 款遊戲`, box);
+          el("text", { x: x + cell / 2 - 1, y: y + cell / 2 + 5, "text-anchor": "middle",
+            style: `fill:${v / max > .55 ? "#ffffff" : "#191919"}; font-size:15px; font-weight:700` }, v);
+        });
+      });
+      const top = rows.reduce((a, r) => (r[valueKey] > a[valueKey] ? r : a));
+      document.getElementById("summary").textContent =
+        `最常一起出現的是「${top[aKey]}」和「${top[bKey]}」（${top[valueKey]} 款）；顏色越深代表兩種機制越常搭配。`;
+    }
+  </script>
+</body>
+</html>

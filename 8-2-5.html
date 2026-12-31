@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-5｜泡泡圖：社團規模與經費</title>
+  <style>
+    :root { --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { font-size: 13px; fill: var(--ink-2); }
+    svg .label { fill: var(--ink); font-size: 14px; }
+    svg .grid { stroke: var(--grid); stroke-width: 1; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .95rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: .95rem; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>校園社團的人數、活動次數與經費（練習用範例數據）</h1>
+    <p class="note" id="summary">正在讀取 8-2-5.csv…</p>
+    <svg id="chart" viewBox="0 0 640 350" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">校園社團的人數、活動次數與經費（練習用範例數據）</title>
+    </svg>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-5.csv）</caption>
+      <thead id="table-head"></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-5.csv
+    fetch("8-2-5.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-5.csv");
+        return response.text();
+      })
+      .then(text => {
+        const { headers, rows } = parseCsv(text);
+        showTable(headers, rows);
+        draw(headers, rows);
+      })
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-5.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV → 資料：第一列是欄位名稱，數字欄位轉成數字
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map(h => h.trim());
+      const rows = lines.slice(1).filter(l => l.trim() !== "").map(line => {
+        const cells = line.split(",").map(c => c.trim());
+        const row = {};
+        headers.forEach((h, i) => { row[h] = cells[i] !== "" && !isNaN(cells[i]) ? Number(cells[i]) : cells[i]; });
+        return row;
+      });
+      return { headers, rows };
+    }
+
+    // 小工具：建立 SVG 元素
+    function el(tag, attrs, text, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const key in attrs) node.setAttribute(key, attrs[key]);
+      if (text !== undefined) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showTable(headers, rows) {
+      document.getElementById("table-head").innerHTML =
+        "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      document.getElementById("table-body").innerHTML = rows.map(r =>
+        "<tr>" + headers.map(h => `<td>${r[h]}</td>`).join("") + "</tr>").join("");
+    }
+
+    // 3. 畫圖
+    // 泡泡圖：x = 成員人數、y = 每月活動次數、泡泡面積 = 經費
+    function draw(headers, rows) {
+      const [nameKey, xKey, yKey, sizeKey] = headers;
+      const L = 56, R = 620, T = 20, B = 300;
+      const x = v => L + v / 100 * (R - L);
+      const y = v => B - v / 12 * (B - T);
+      const maxSize = Math.max(...rows.map(r => r[sizeKey]));
+      const radius = v => 6 + 28 * Math.sqrt(v / maxSize);   // 用面積比例，不用半徑比例
+      for (let v = 0; v <= 12; v += 2) {
+        el("line", { x1: L, x2: R, y1: y(v), y2: y(v), class: "grid" });
+        el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v);
+      }
+      for (let v = 0; v <= 100; v += 20) el("text", { x: x(v), y: B + 20, "text-anchor": "middle" }, v);
+      el("text", { x: (L + R) / 2, y: B + 40, "text-anchor": "middle", class: "label" }, xKey);
+      el("text", { x: L, y: T - 6 }, yKey);
+      [...rows].sort((a, b) => b[sizeKey] - a[sizeKey]).forEach(r => {   // 大泡泡先畫，小泡泡才不會被蓋住
+        const bubble = el("circle", { cx: x(r[xKey]), cy: y(r[yKey]), r: radius(r[sizeKey]),
+          fill: colors[0], "fill-opacity": .45, stroke: colors[0], "stroke-width": 1.5 });
+        el("title", {}, `${r[nameKey]}：${r[xKey]} 人、每月 ${r[yKey]} 次活動、經費 ${r[sizeKey]} 千元`, bubble);
+        el("text", { x: x(r[xKey]), y: y(r[yKey]) + 5, "text-anchor": "middle", class: "label" }, r[nameKey]);
+      });
+      const rich = rows.reduce((a, r) => (r[sizeKey] > a[sizeKey] ? r : a));
+      document.getElementById("summary").textContent =
+        `泡泡越大代表經費越多：${rich[nameKey]}經費最多（${rich[sizeKey]} 千元）；越右邊人越多，越上面活動越多。`;
+    }
+  </script>
+</body>
+</html>

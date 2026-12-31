@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-6｜桑基圖：每月生活費流向</title>
+  <style>
+    :root { --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { font-size: 13px; fill: var(--ink-2); }
+    svg .label { fill: var(--ink); font-size: 14px; }
+    svg .grid { stroke: var(--grid); stroke-width: 1; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .95rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: .95rem; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>大學生每月生活費從哪裡來、花到哪裡去（練習用範例數據）</h1>
+    <p class="note" id="summary">正在讀取 8-2-6.csv…</p>
+    <svg id="chart" viewBox="0 0 640 360" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">大學生每月生活費從哪裡來、花到哪裡去（練習用範例數據）</title>
+    </svg>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-6.csv）</caption>
+      <thead id="table-head"></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-6.csv
+    fetch("8-2-6.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-6.csv");
+        return response.text();
+      })
+      .then(text => {
+        const { headers, rows } = parseCsv(text);
+        showTable(headers, rows);
+        draw(headers, rows);
+      })
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-6.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV → 資料：第一列是欄位名稱，數字欄位轉成數字
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map(h => h.trim());
+      const rows = lines.slice(1).filter(l => l.trim() !== "").map(line => {
+        const cells = line.split(",").map(c => c.trim());
+        const row = {};
+        headers.forEach((h, i) => { row[h] = cells[i] !== "" && !isNaN(cells[i]) ? Number(cells[i]) : cells[i]; });
+        return row;
+      });
+      return { headers, rows };
+    }
+
+    // 小工具：建立 SVG 元素
+    function el(tag, attrs, text, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const key in attrs) node.setAttribute(key, attrs[key]);
+      if (text !== undefined) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showTable(headers, rows) {
+      document.getElementById("table-head").innerHTML =
+        "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      document.getElementById("table-body").innerHTML = rows.map(r =>
+        "<tr>" + headers.map(h => `<td>${r[h]}</td>`).join("") + "</tr>").join("");
+    }
+
+    // 3. 畫圖
+    // 桑基圖：左邊是錢從哪裡來，中間是生活費，右邊是錢花去哪裡；線的粗細 = 金額
+    function draw(headers, rows) {
+      const [fromKey, toKey, valueKey] = headers;
+      const W = 640, T = 20, B = 340, gap = 12, nodeW = 14;
+      const columns = [[], [], []];
+      rows.forEach(r => {
+        if (!columns[0].includes(r[fromKey]) && r[fromKey] !== "生活費") columns[0].push(r[fromKey]);
+        if (r[toKey] === "生活費" && !columns[1].includes("生活費")) columns[1].push("生活費");
+        if (r[fromKey] === "生活費") columns[2].push(r[toKey]);
+      });
+      const total = rows.filter(r => r[toKey] === "生活費").reduce((s, r) => s + r[valueKey], 0);
+      const size = name => rows.filter(r => r[toKey] === name || r[fromKey] === name)
+        .reduce((s, r) => s + r[valueKey], 0) / (name === "生活費" ? 2 : 1);
+      const scale = (B - T - gap * 4) / total;
+      const xs = [100, (W - nodeW) / 2, W - 120 - nodeW];
+      const nodes = {};
+      columns.forEach((names, c) => {
+        const used = names.reduce((s, n) => s + size(n) * scale, 0) + gap * (names.length - 1);
+        let top = T + (B - T - used) / 2;
+        names.forEach((name, i) => {
+          const h = size(name) * scale;
+          nodes[name] = { x: xs[c], y: top, h, outY: top, inY: top, color: c === 2 ? colors[i] : "#8a94a0" };
+          top += h + gap;
+        });
+      });
+      rows.forEach(r => {
+        const a = nodes[r[fromKey]], b = nodes[r[toKey]], h = r[valueKey] * scale;
+        const x1 = a.x + nodeW, x2 = b.x, mid = (x1 + x2) / 2;
+        const y1 = a.outY + h / 2, y2 = b.inY + h / 2;
+        const color = r[toKey] === "生活費" ? a.color : b.color;
+        const link = el("path", { d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`,
+          fill: "none", stroke: color, "stroke-opacity": .4, "stroke-width": h });
+        el("title", {}, `${r[fromKey]} → ${r[toKey]}：${r[valueKey].toLocaleString()} 元`, link);
+        a.outY += h; b.inY += h;
+      });
+      Object.entries(nodes).forEach(([name, n]) => {
+        el("rect", { x: n.x, y: n.y, width: nodeW, height: n.h, fill: n.color, rx: 3 });
+        const left = n.x < W / 2 - 20, center = Math.abs(n.x - xs[1]) < 1;
+        el("text", { x: center ? n.x + nodeW / 2 : left ? n.x - 8 : n.x + nodeW + 8,
+          y: center ? n.y - 8 : n.y + n.h / 2 + 5, "text-anchor": center ? "middle" : left ? "end" : "start", class: "label" },
+          `${name} ${size(name).toLocaleString()}`);
+      });
+      document.getElementById("summary").textContent =
+        `每月生活費共 ${total.toLocaleString()} 元：一半來自家人，最多花在餐費（${size("餐費").toLocaleString()} 元），每月還能存下 ${size("儲蓄").toLocaleString()} 元。`;
+    }
+  </script>
+</body>
+</html>

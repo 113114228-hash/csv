@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>實作8-2-8｜抖動散點圖：三年期中考分數</title>
+  <style>
+    :root { --surface: #ffffff; --page: #f4f6f9; --ink: #191919; --ink-2: #666666; --grid: #e3e6ea; }
+    body {
+      margin: 0; padding: 32px 16px; background: var(--page); color: var(--ink);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif; line-height: 1.6;
+    }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; border-radius: 12px; background: var(--surface); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .note { margin: 4px 0 16px; color: var(--ink-2); font-size: .95rem; }
+    .error { color: #c62828; font-weight: 700; }
+    svg { display: block; width: 100%; height: auto; }
+    svg text { font-size: 13px; fill: var(--ink-2); }
+    svg .label { fill: var(--ink); font-size: 14px; }
+    svg .grid { stroke: var(--grid); stroke-width: 1; }
+    .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .95rem; }
+    .legend span { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+    table { width: 100%; margin-top: 24px; border-collapse: collapse; font-size: .95rem; }
+    caption { text-align: left; margin-bottom: 4px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>2024–2026 年期中考分數分布（練習用範例數據）</h1>
+    <p class="note" id="summary">正在讀取 8-2-8.csv…</p>
+    <svg id="chart" viewBox="0 0 640 330" role="img" aria-labelledby="chart-title">
+      <title id="chart-title">2024–2026 年期中考分數分布（練習用範例數據）</title>
+    </svg>
+    <table>
+      <caption class="note">數據表（資料來源：8-2-8.csv）</caption>
+      <thead id="table-head"></thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </main>
+
+  <script>
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.getElementById("chart");
+    const colors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"];
+
+    // 1. 讀取外部的 8-2-8.csv
+    fetch("8-2-8.csv")
+      .then(response => {
+        if (!response.ok) throw new Error("找不到 8-2-8.csv");
+        return response.text();
+      })
+      .then(text => {
+        const { headers, rows } = parseCsv(text);
+        showTable(headers, rows);
+        draw(headers, rows);
+      })
+      .catch(error => {
+        const summary = document.getElementById("summary");
+        summary.className = "note error";
+        summary.textContent = `讀不到 8-2-8.csv（${error.message}）。請把兩個檔案放在同一個資料夾，` +
+          "並用 GitHub Pages 或 VS Code 的 Live Server 開啟。";
+      });
+
+    // 2. CSV → 資料：第一列是欄位名稱，數字欄位轉成數字
+    function parseCsv(text) {
+      const lines = text.replace(/^\uFEFF/, "").trim().split(/\r?\n/);
+      const headers = lines[0].split(",").map(h => h.trim());
+      const rows = lines.slice(1).filter(l => l.trim() !== "").map(line => {
+        const cells = line.split(",").map(c => c.trim());
+        const row = {};
+        headers.forEach((h, i) => { row[h] = cells[i] !== "" && !isNaN(cells[i]) ? Number(cells[i]) : cells[i]; });
+        return row;
+      });
+      return { headers, rows };
+    }
+
+    // 小工具：建立 SVG 元素
+    function el(tag, attrs, text, parent = svg) {
+      const node = document.createElementNS(NS, tag);
+      for (const key in attrs) node.setAttribute(key, attrs[key]);
+      if (text !== undefined) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function showTable(headers, rows) {
+      document.getElementById("table-head").innerHTML =
+        "<tr>" + headers.map(h => `<th>${h}</th>`).join("") + "</tr>";
+      document.getElementById("table-body").innerHTML = rows.map(r =>
+        "<tr>" + headers.map(h => `<td>${r[h]}</td>`).join("") + "</tr>").join("");
+    }
+
+    // 3. 畫圖
+    // 抖動散點圖：每個點是一位學生，左右隨機「抖動」避免疊在同一條直線上；黑線是平均
+    function draw(headers, rows) {
+      const [groupKey, , valueKey] = headers;
+      const L = 56, R = 620, T = 20, B = 300;
+      const groups = [...new Set(rows.map(r => r[groupKey]))];
+      const band = (R - L) / groups.length;
+      const y = v => B - (v - 40) / 60 * (B - T);
+      let seed = 7;                                  // 固定的亂數，每次重新整理位置都一樣
+      const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let v = 40; v <= 100; v += 10) {
+        el("line", { x1: L, x2: R, y1: y(v), y2: y(v), class: "grid" });
+        el("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, v);
+      }
+      el("text", { x: L, y: T - 6 }, valueKey);
+      const means = groups.map((g, i) => {
+        const cx = L + band * i + band / 2;
+        const values = rows.filter(r => r[groupKey] === g);
+        values.forEach(r => {
+          const dot = el("circle", { cx: cx + (rand() - .5) * band * .5, cy: y(r[valueKey]), r: 6,
+            fill: colors[i], "fill-opacity": .75, stroke: "#fff", "stroke-width": 1.5 });
+          el("title", {}, `${g} 年${r[headers[1]]}：${r[valueKey]} 分`, dot);
+        });
+        const mean = values.reduce((s, r) => s + r[valueKey], 0) / values.length;
+        el("line", { x1: cx - band * .32, x2: cx + band * .32, y1: y(mean), y2: y(mean), stroke: "#191919", "stroke-width": 2.5 });
+        el("text", { x: cx + band * .32, y: y(mean) - 8, "text-anchor": "end", class: "label" }, `平均 ${mean.toFixed(1)}`);
+        el("text", { x: cx, y: B + 22, "text-anchor": "middle", class: "label" }, `${g} 年`);
+        return mean;
+      });
+      document.getElementById("summary").textContent =
+        `每年 10 位學生的分數都畫出來：平均從 ${means[0].toFixed(1)} 分升到 ${means[means.length - 1].toFixed(1)} 分，同時也看得到每年分數散開的範圍。`;
+    }
+  </script>
+</body>
+</html>
